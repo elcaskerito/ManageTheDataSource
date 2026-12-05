@@ -184,8 +184,3 @@ CREATE TABLE SHIPMENT (
             )
         )
 );
-
-
-
-
-postgresql://neondb_owner:npg_2IKoUkBl3LOm@ep-snowy-fog-bdhp3rtw-pooler.c-8.us-east-2.aws.neon.tech/pharmaceutical_db?sslmode=require&channel_binding=require
