@@ -1,0 +1,365 @@
+
+--checking table creation
+
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = current_schema()
+AND table_type = 'BASE TABLE'
+AND table_name IN (
+    'product',
+    'batch',
+    'location',
+    'customer',
+    'inventory',
+    'shipment'
+)
+ORDER BY table_name;
+
+
+---validate attributes and data type
+
+
+SELECT
+    table_name,
+    ordinal_position,
+    column_name,
+    data_type,
+    character_maximum_length,
+    is_nullable
+FROM information_schema.columns
+WHERE table_schema = current_schema()
+AND table_name IN (
+    'product',
+    'batch',
+    'location',
+    'customer',
+    'inventory',
+    'shipment'
+)
+ORDER BY table_name, ordinal_position;
+
+
+
+
+---- validate naming protocol
+
+SELECT
+    t.relname AS table_name,
+    a.attname AS attribute_name,
+    c.conname AS actual_constraint_name,
+
+    CASE c.contype
+        WHEN 'p' THEN 'pk_' || a.attname
+        WHEN 'f' THEN 'fk_' || a.attname
+    END AS expected_constraint_name,
+
+    CASE
+        WHEN c.contype = 'p'
+            AND c.conname = 'pk_' || a.attname
+            THEN 'PASS'
+
+        WHEN c.contype = 'f'
+            AND c.conname = 'fk_' || a.attname
+            THEN 'PASS'
+
+        ELSE 'FAIL'
+    END AS validation_result
+
+FROM pg_constraint c
+
+JOIN pg_class t
+    ON c.conrelid = t.oid
+
+JOIN pg_namespace n
+    ON t.relnamespace = n.oid
+
+JOIN pg_attribute a
+    ON a.attrelid = t.oid
+    AND a.attnum = ANY(c.conkey)
+
+WHERE n.nspname = current_schema()
+
+AND c.contype IN ('p', 'f')
+
+AND t.relname IN (
+    'product',
+    'batch',
+    'location',
+    'customer',
+    'inventory',
+    'shipment'
+)
+
+ORDER BY table_name, actual_constraint_name;
+
+
+------ customer type
+
+SELECT
+    customer_type,
+    COUNT(*) AS total_customers
+FROM CUSTOMER
+GROUP BY customer_type
+ORDER BY customer_type;
+
+--- check for orphan 
+
+SELECT
+    'BATCH' AS child_table,
+    'PRODUCT' AS parent_table,
+    'fk_product_id' AS constraint_name,
+    COUNT(*) AS orphan_records
+FROM BATCH b
+LEFT JOIN PRODUCT p
+    ON b.product_id = p.product_id
+WHERE p.product_id IS NULL
+
+UNION ALL
+
+SELECT
+    'INVENTORY',
+    'BATCH',
+    'fk_batch_id',
+    COUNT(*)
+FROM INVENTORY i
+LEFT JOIN BATCH b
+    ON i.batch_id = b.batch_id
+WHERE b.batch_id IS NULL
+
+UNION ALL
+
+SELECT
+    'INVENTORY',
+    'LOCATION',
+    'fk_location_id',
+    COUNT(*)
+FROM INVENTORY i
+LEFT JOIN LOCATION l
+    ON i.location_id = l.location_id
+WHERE l.location_id IS NULL
+
+UNION ALL
+
+SELECT
+    'SHIPMENT',
+    'BATCH',
+    'fk_batch_id',
+    COUNT(*)
+FROM SHIPMENT s
+LEFT JOIN BATCH b
+    ON s.batch_id = b.batch_id
+WHERE b.batch_id IS NULL
+
+UNION ALL
+
+SELECT
+    'SHIPMENT',
+    'LOCATION',
+    'fk_location_id',
+    COUNT(*)
+FROM SHIPMENT s
+LEFT JOIN LOCATION l
+    ON s.location_id = l.location_id
+WHERE l.location_id IS NULL
+
+UNION ALL
+
+SELECT
+    'SHIPMENT',
+    'CUSTOMER',
+    'fk_customer_id',
+    COUNT(*)
+FROM SHIPMENT s
+LEFT JOIN CUSTOMER c
+    ON s.customer_id = c.customer_id
+WHERE c.customer_id IS NULL;
+
+
+
+--- validate unique constraint
+SELECT
+    batch_id,
+    location_id,
+    COUNT(*) AS duplicate_count
+FROM INVENTORY
+GROUP BY batch_id, location_id
+HAVING COUNT(*) > 1;
+
+
+-- validate inserted record count
+SELECT 'PRODUCT' AS table_name, COUNT(*) AS total_records
+FROM PRODUCT
+
+UNION ALL
+
+SELECT 'BATCH', COUNT(*)
+FROM BATCH
+
+UNION ALL
+
+SELECT 'LOCATION', COUNT(*)
+FROM LOCATION
+
+UNION ALL
+
+SELECT 'CUSTOMER', COUNT(*)
+FROM CUSTOMER
+
+UNION ALL
+
+SELECT 'INVENTORY', COUNT(*)
+FROM INVENTORY
+
+UNION ALL
+
+SELECT 'SHIPMENT', COUNT(*)
+FROM SHIPMENT;
+
+
+
+--- validate customer type
+SELECT
+    customer_type,
+    COUNT(*) AS total_customers
+FROM CUSTOMER
+GROUP BY customer_type
+ORDER BY customer_type;
+
+
+-- validate DB constraint 
+
+SELECT
+    t.relname AS table_name,
+    c.conname AS constraint_name,
+
+    CASE c.contype
+        WHEN 'p' THEN 'PRIMARY KEY'
+        WHEN 'f' THEN 'FOREIGN KEY'
+        WHEN 'u' THEN 'UNIQUE'
+        WHEN 'c' THEN 'CHECK'
+    END AS constraint_type,
+
+    pg_get_constraintdef(c.oid) AS constraint_definition,
+    c.convalidated AS is_validated
+
+FROM pg_constraint c
+
+JOIN pg_class t
+    ON c.conrelid = t.oid
+
+JOIN pg_namespace n
+    ON t.relnamespace = n.oid
+
+WHERE n.nspname = current_schema()
+
+AND t.relname IN (
+    'product',
+    'batch',
+    'location',
+    'inventory',
+    'customer',
+    'shipment'
+)
+
+AND c.contype IN ('p', 'f', 'u', 'c')
+
+ORDER BY table_name, constraint_type;
+
+
+-- validate all six foreigh keys
+
+SELECT
+    'BATCH -> PRODUCT' AS relationship,
+    COUNT(*) AS orphan_records
+FROM BATCH b
+LEFT JOIN PRODUCT p
+    ON b.product_id = p.product_id
+WHERE p.product_id IS NULL
+
+UNION ALL
+
+SELECT
+    'INVENTORY -> BATCH',
+    COUNT(*)
+FROM INVENTORY i
+LEFT JOIN BATCH b
+    ON i.batch_id = b.batch_id
+WHERE b.batch_id IS NULL
+
+UNION ALL
+
+SELECT
+    'INVENTORY -> LOCATION',
+    COUNT(*)
+FROM INVENTORY i
+LEFT JOIN LOCATION l
+    ON i.location_id = l.location_id
+WHERE l.location_id IS NULL
+
+UNION ALL
+
+SELECT
+    'SHIPMENT -> BATCH',
+    COUNT(*)
+FROM SHIPMENT s
+LEFT JOIN BATCH b
+    ON s.batch_id = b.batch_id
+WHERE b.batch_id IS NULL
+
+UNION ALL
+
+SELECT
+    'SHIPMENT -> LOCATION',
+    COUNT(*)
+FROM SHIPMENT s
+LEFT JOIN LOCATION l
+    ON s.location_id = l.location_id
+WHERE l.location_id IS NULL
+
+UNION ALL
+
+SELECT
+    'SHIPMENT -> CUSTOMER',
+    COUNT(*)
+FROM SHIPMENT s
+LEFT JOIN CUSTOMER c
+    ON s.customer_id = c.customer_id
+WHERE c.customer_id IS NULL;
+
+---- total inventory by product
+SELECT
+    p.product_id,
+    p.product_name,
+    COALESCE(SUM(i.quantity_on_hand), 0)
+        AS total_inventory
+FROM PRODUCT p
+LEFT JOIN BATCH b
+    ON p.product_id = b.product_id
+LEFT JOIN INVENTORY i
+    ON b.batch_id = i.batch_id
+GROUP BY
+    p.product_id,
+    p.product_name
+ORDER BY total_inventory DESC;
+
+--- batch expiring within 90 days 
+SELECT
+    b.batch_id,
+    p.product_name,
+    b.expiration_date,
+    b.expiration_date - CURRENT_DATE
+        AS days_until_expiration,
+    COALESCE(SUM(i.quantity_on_hand), 0)
+        AS quantity_at_risk
+FROM BATCH b
+JOIN PRODUCT p
+    ON b.product_id = p.product_id
+LEFT JOIN INVENTORY i
+    ON b.batch_id = i.batch_id
+WHERE b.expiration_date BETWEEN
+    CURRENT_DATE AND CURRENT_DATE + 90
+GROUP BY
+    b.batch_id,
+    p.product_name,
+    b.expiration_date
+ORDER BY b.expiration_date;
